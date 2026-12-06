@@ -17,4 +17,5 @@
     <FRAG2 frag_size="60K"/>
     <pbcast.STATE_TRANSFER/>
     <CENTRAL_LOCK2/>
+    <COUNTER/>
 </config>
