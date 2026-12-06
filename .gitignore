@@ -1,0 +1,12 @@
+target/
+out/
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+nbproject/private/
+.DS_Store
+/dados/
+*.log

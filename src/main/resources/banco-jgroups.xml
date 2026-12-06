@@ -1,0 +1,20 @@
+<config xmlns="urn:org:jgroups"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="urn:org:jgroups http://www.jgroups.org/schema/jgroups.xsd">
+    <UDP bind_addr="${jgroups.bind_addr:site_local}"
+         mcast_port="${banco.mcast_port:45588}"/>
+    <PING/>
+    <MERGE3 min_interval="10s" max_interval="30s"/>
+    <FD_SOCK2/>
+    <FD_ALL3 timeout="8s" interval="2s"/>
+    <VERIFY_SUSPECT2 timeout="1.5s"/>
+    <BARRIER/>
+    <pbcast.NAKACK2 xmit_interval="0.5s"/>
+    <UNICAST3 xmit_interval="0.5s"/>
+    <pbcast.STABLE desired_avg_gossip="50s" max_bytes="4M"/>
+    <pbcast.GMS join_timeout="1s"/>
+    <SEQUENCER/>
+    <FRAG2 frag_size="60K"/>
+    <pbcast.STATE_TRANSFER/>
+    <CENTRAL_LOCK2/>
+</config>

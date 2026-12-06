@@ -1,0 +1,48 @@
+BANCO VIRTUAL - Sistemas Distribuídos I - IFMG Formiga
+
+REQUISITOS
+  - Java 17 ou superior (conferir com: java -version)
+  - Acesso à internet na primeira compilação (o Maven Wrapper baixa o Maven e o JGroups)
+
+COMPILAR
+  ./mvnw clean package
+
+  Gera target/banco-virtual.jar, com o JGroups embutido.
+  A pilha de protocolos do JGroups está em src/main/resources/banco-jgroups.xml.
+
+EXECUTAR
+  Cada componente é um processo separado, iniciado pelo script banco.sh
+  (que compila sozinho se o jar ainda não existir):
+
+    ./banco.sh nomes      servidor de nomes do RPC (um só; iniciar primeiro)
+    ./banco.sh dados      réplica da camada de dados (canal JGroups "Dados")
+    ./banco.sh controle   réplica da camada de controle (canal JGroups "Controle")
+    ./banco.sh gateway    gateway RPC, registrado como "Banco"
+    ./banco.sh cliente    interface de linha de comando
+
+  Ordem: nomes, dados, controle, gateway, cliente.
+  Pode-se iniciar quantas réplicas de dados e de controle se quiser.
+
+  Sem o script, o equivalente é:
+    java -Djava.net.preferIPv4Stack=true -jar target/banco-virtual.jar <papel>
+
+EM VÁRIAS MÁQUINAS
+  O banco.sh lê duas variáveis de ambiente:
+    IP     IP desta máquina na rede local (o RPC e o JGroups usam esta placa de rede)
+    NOMES  IP da máquina que executa "./banco.sh nomes" (padrão: localhost)
+
+  Exemplo, na máquina 192.168.0.12, com o servidor de nomes em 192.168.0.10:
+    IP=192.168.0.12 NOMES=192.168.0.10 ./banco.sh dados
+
+  Sem IP definido, o Java escolhe a placa de rede sozinho e pode escolher
+  a errada (por exemplo, a de uma VPN).
+
+PORTAS MULTICAST (UDP)
+  Cada camada usa uma porta própria, definida pelo programa conforme o papel:
+    controle  45601
+    dados     45602
+  Para usar outra porta: java -Dbanco.mcast_port=<porta> -jar target/banco-virtual.jar <papel>
+
+ENCERRAR
+  Ctrl+C: o processo sai do grupo normalmente.
+  kill -9 <pid>: simula falha por colapso; as demais réplicas continuam atendendo.
