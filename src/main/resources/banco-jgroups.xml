@@ -1,20 +1,41 @@
 <config xmlns="urn:org:jgroups"
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="urn:org:jgroups http://www.jgroups.org/schema/jgroups.xsd">
+
+    <!-- Transporte IP multicast e unicast via UDP -->
     <UDP bind_addr="${jgroups.bind_addr:site_local}"
          mcast_port="${banco.mcast_port:45588}"/>
+
+    <!-- Descoberta inicial e junção de partições -->
     <PING/>
     <MERGE3 min_interval="10s" max_interval="30s"/>
+
+    <!-- Detecção rápida de falhas por colapso (TCP) e por heartbeat -->
     <FD_SOCK2/>
-    <FD_ALL3 timeout="8s" interval="2s"/>
-    <VERIFY_SUSPECT2 timeout="1.5s"/>
+    <FD_ALL3 timeout="4s" interval="1s"/>
+    <VERIFY_SUSPECT2 timeout="1s"/>
+
+    <!-- Sincronização e entrega confiável (multicast e unicast) -->
     <BARRIER/>
     <pbcast.NAKACK2 xmit_interval="0.5s"/>
     <UNICAST3 xmit_interval="0.5s"/>
     <pbcast.STABLE desired_avg_gossip="50s" max_bytes="4M"/>
+
+    <!-- Gerência de visão do grupo e eleição de coordenador -->
     <pbcast.GMS join_timeout="1s"/>
+
+    <!-- Controle de fluxo baseado em créditos (Tarefa A7) -->
+    <UFC max_credits="2M" min_threshold="0.4"/>
+    <MFC max_credits="2M" min_threshold="0.4"/>
+
+    <!-- Ordenação total para escritas replicadas (usado pela Parte C) -->
     <SEQUENCER/>
+
+    <!-- Fragmentação e compressão de mensagens grandes (Tarefa A7) -->
     <FRAG2 frag_size="60K"/>
+    <COMPRESS min_size="500" compression_level="6"/>
+
+    <!-- Transferência de estado, travas e contador (usados pelas Partes B e C) -->
     <pbcast.STATE_TRANSFER/>
     <CENTRAL_LOCK2/>
     <COUNTER/>
