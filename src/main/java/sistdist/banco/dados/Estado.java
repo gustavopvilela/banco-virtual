@@ -59,7 +59,7 @@ final class Estado implements Serializable {
         if (chave.isEmpty()) return Resposta.falha("Nome inválido.");
         if (a.senhaHash() == null) return Resposta.falha("Senha inválida.");
         if (contas.containsKey(a.idConta())) return Resposta.falha("Já existe uma conta com este identificador.");
-        if (idPorNome.containsKey(chave)) return Resposta.falha("Há existe uma conta com este nome.");
+        if (idPorNome.containsKey(chave)) return Resposta.falha("Já existe uma conta com este nome.");
 
         Conta conta = new Conta(a.idConta(), nome, a.senhaHash());
         contas.put(conta.id, conta);

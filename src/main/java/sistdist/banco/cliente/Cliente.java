@@ -67,7 +67,7 @@ public class Cliente {
         System.out.println("0 - Sair");
         System.out.print("Opção: ");
 
-        String opcao = entrada.nextLine().trim();
+        String opcao = lerLinha().trim();
         if (opcao.equals("1")) {
             fluxoAbrirConta();
         } else if (opcao.equals("2")) {
@@ -89,7 +89,7 @@ public class Cliente {
         System.out.println("5 - Sair da conta (logout)");
         System.out.print("Opção: ");
 
-        String opcao = entrada.nextLine().trim();
+        String opcao = lerLinha().trim();
         if (opcao.equals("1")) {
             fluxoSaldo();
         } else if (opcao.equals("2")) {
@@ -105,16 +105,30 @@ public class Cliente {
         }
     }
 
+    /** Lê uma linha; no fim da entrada (Ctrl+D / Ctrl+Z) encerra a sessão e sai sem exceção. */
+    private String lerLinha() {
+        if (!entrada.hasNextLine()) {
+            System.out.println();
+            if (token != null) {
+                String tokenAtual = token;
+                chamarBanco(b -> b.requisitaLogout(tokenAtual));
+            }
+            System.out.println("Entrada encerrada. Até logo!");
+            System.exit(0);
+        }
+        return entrada.nextLine();
+    }
+
     private void fluxoAbrirConta() {
         System.out.print("Nome completo: ");
-        String nome = entrada.nextLine().trim();
+        String nome = lerLinha().trim();
         if (nome.isEmpty()) {
             System.out.println("Erro: o nome não pode ficar vazio.");
             return;
         }
 
         System.out.print("Senha: ");
-        String senha = entrada.nextLine();
+        String senha = lerLinha();
         if (senha.isEmpty()) {
             System.out.println("Erro: a senha não pode ficar vazia.");
             return;
@@ -131,7 +145,7 @@ public class Cliente {
 
     private void fluxoLogin() {
         System.out.print("ID da conta: ");
-        String idTexto = entrada.nextLine().trim();
+        String idTexto = lerLinha().trim();
         long idConta;
         try {
             idConta = Long.parseLong(idTexto);
@@ -141,7 +155,7 @@ public class Cliente {
         }
 
         System.out.print("Senha: ");
-        String senha = entrada.nextLine();
+        String senha = lerLinha();
 
         Resposta<String> resposta = chamarBanco(b -> b.requisitaLogin(idConta, senha));
         if (resposta.ok()) {
@@ -211,7 +225,7 @@ public class Cliente {
 
     private void fluxoPesquisarCliente() {
         System.out.print("Parte do nome (ou Enter para listar todos): ");
-        String trecho = entrada.nextLine().trim();
+        String trecho = lerLinha().trim();
 
         String tokenAtual = this.token;
         Resposta<ArrayList<ContaResumo>> resposta =
@@ -236,7 +250,7 @@ public class Cliente {
 
     private void fluxoTransferir() {
         System.out.print("Digite parte do nome do destinatário: ");
-        String trecho = entrada.nextLine().trim();
+        String trecho = lerLinha().trim();
 
         String tokenAtual = this.token;
         Resposta<ArrayList<ContaResumo>> busca =
@@ -262,7 +276,7 @@ public class Cliente {
 
         int escolha;
         try {
-            escolha = Integer.parseInt(entrada.nextLine().trim());
+            escolha = Integer.parseInt(lerLinha().trim());
         } catch (NumberFormatException e) {
             System.out.println("Erro: escolha inválida.");
             return;
@@ -280,7 +294,7 @@ public class Cliente {
         ContaResumo destino = candidatos.get(escolha - 1);
 
         System.out.print("Valor a transferir (ex.: 150,50): R$ ");
-        String valorTexto = entrada.nextLine().trim();
+        String valorTexto = lerLinha().trim();
         long valorCentavos = parseValorCentavos(valorTexto);
         if (valorCentavos <= 0) {
             System.out.println("Erro: informe um valor positivo válido (ex.: 100 ou 150,50).");
@@ -440,8 +454,8 @@ public class Cliente {
         try {
             long reais = Long.parseLong(parteInteira);
             long centavos = Long.parseLong(parteDecimal);
-            return reais * 100L + centavos;
-        } catch (NumberFormatException e) {
+            return Math.addExact(Math.multiplyExact(reais, 100L), centavos);
+        } catch (NumberFormatException | ArithmeticException e) {
             return -1L;
         }
     }
