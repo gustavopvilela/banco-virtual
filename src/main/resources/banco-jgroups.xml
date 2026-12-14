@@ -31,9 +31,9 @@
     <!-- Ordenação total para escritas replicadas (usado pela Parte C) -->
     <SEQUENCER/>
 
-    <!-- Fragmentação e compressão de mensagens grandes (Tarefa A7) -->
+    <!-- Fragmentação de mensagens grandes (Tarefa A7). COMPRESS foi retirado:
+         no JGroups 5.3 ele descarta respostas de RPC multicast maiores que min_size. -->
     <FRAG2 frag_size="60K"/>
-    <COMPRESS min_size="500" compression_level="6"/>
 
     <!-- Transferência de estado, travas e contador (usados pelas Partes B e C) -->
     <pbcast.STATE_TRANSFER/>
