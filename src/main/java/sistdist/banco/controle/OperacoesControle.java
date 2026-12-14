@@ -36,9 +36,6 @@ final class OperacoesControle {
     private final AcessoDados dados;
     private final TravasContas travas;
 
-    /** Maior id de conta visto na camada de dados (-1 = ainda não consultado). */
-    private volatile long maiorIdDados = -1;
-
     OperacoesControle(ServidorControle servidor, EstadoReplicado estado, AcessoDados dados, TravasContas travas) {
         this.servidor = servidor;
         this.estado = estado;
@@ -104,9 +101,9 @@ final class OperacoesControle {
      * memória), ele é avançado antes.
      */
     private long proximoUid() throws Exception {
-        if (maiorIdDados < 0) {
-            maiorIdDados = dados.chama("maiorIdConta", d -> d.maiorIdConta());
-        }
+        // Consulta a cada abertura: contas criadas direto na camada de dados
+        // (por exemplo, pelo TesteDados) não passam pelo contador.
+        long maiorIdDados = dados.chama("maiorIdConta", d -> d.maiorIdConta());
         long minimo = Math.max(maiorIdDados, estado.ultimoUid());
         SyncCounter contador = servidor.contador();
         long id = contador.incrementAndGet();
