@@ -21,10 +21,41 @@ EXECUTAR
     ./banco.sh cliente    interface de linha de comando
 
   Ordem: nomes, dados, controle, gateway, cliente.
-  Pode-se iniciar quantas réplicas de dados e de controle se quiser.
+  Pode-se iniciar quantas réplicas de dados e de controle se quiser, cada uma
+  com um número próprio na variável REPLICA (padrão 1). Duas réplicas com o
+  mesmo número na mesma pasta usariam o mesmo arquivo de estado; o programa
+  recusa a segunda.
+
+    REPLICA=1 ./banco.sh dados
+    REPLICA=2 ./banco.sh dados
+    REPLICA=3 ./banco.sh dados
+
+  QUORUM (padrão 2) é o número mínimo de réplicas de dados (e de controle) para
+  o grupo liberar o sistema depois de um reinício e para a camada de dados
+  aceitar uma escrita. Use a maioria do total de réplicas: com 3 réplicas,
+  QUORUM=2; com 5, QUORUM=3. Com menos réplicas vivas que QUORUM, consultas
+  continuam funcionando e transferências e aberturas são recusadas.
 
   Sem o script, o equivalente é:
-    java -Djava.net.preferIPv4Stack=true -jar target/banco-virtual.jar <papel>
+    java -Djava.net.preferIPv4Stack=true -Dbanco.replica=<número> -jar target/banco-virtual.jar <papel>
+
+NO WINDOWS
+  O banco.sh precisa de um shell como o Git Bash. No Prompt de Comando, use o
+  banco.bat, que recebe o número da réplica como segundo argumento (no
+  PowerShell, escreva .\banco.bat):
+
+    banco.bat nomes
+    banco.bat dados 1
+    banco.bat dados 2
+    banco.bat dados 3
+    banco.bat controle 1
+    banco.bat controle 2
+    banco.bat controle 3
+    banco.bat gateway
+    banco.bat cliente
+
+  As variáveis NOMES, QUORUM e IP valem como no banco.sh. No Prompt de
+  Comando, defina-as antes com set, por exemplo: set IP=192.168.0.12
 
 EM VÁRIAS MÁQUINAS
   O banco.sh lê duas variáveis de ambiente:
@@ -41,6 +72,7 @@ PORTAS MULTICAST (UDP)
   Cada camada usa uma porta própria, definida pelo programa conforme o papel:
     controle  45601
     dados     45602
+    gateway   45603
   Para usar outra porta: java -Dbanco.mcast_port=<porta> -jar target/banco-virtual.jar <papel>
 
 ENCERRAR

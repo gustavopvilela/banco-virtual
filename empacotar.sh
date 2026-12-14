@@ -12,15 +12,18 @@ else
 fi
 
 echo "==> 2. Compilando o relatório LaTeX (se pdflatex estiver disponível)..."
-if command -v pdflatex >/dev/null 2>&1 && [ -f "relatorio/relatorio.tex" ]; then
-    (
+if command -v pdflatex >/dev/null 2>&1 && [ -s "relatorio/relatorio.tex" ]; then
+    if (
         cd relatorio
         pdflatex -interaction=nonstopmode relatorio.tex >/dev/null
         pdflatex -interaction=nonstopmode relatorio.tex >/dev/null
-    )
-    echo "    PDF gerado em relatorio/relatorio.pdf"
+    ); then
+        echo "    PDF gerado em relatorio/relatorio.pdf"
+    else
+        echo "    Aviso: pdflatex falhou; veja relatorio/relatorio.log"
+    fi
 else
-    echo "    Aviso: pdflatex não encontrado; mantendo PDF existente em relatorio/ (se houver)."
+    echo "    Aviso: pdflatex não encontrado ou relatorio/relatorio.tex vazio; mantendo PDF existente (se houver)."
 fi
 
 echo "==> 3. Montando estrutura limpa para empacotamento..."
@@ -31,6 +34,7 @@ cp -r src "$DIR_TEMP/"
 cp pom.xml "$DIR_TEMP/"
 cp banco.sh "$DIR_TEMP/"
 chmod +x "$DIR_TEMP/banco.sh"
+cp banco.bat "$DIR_TEMP/"
 cp LEIAME.txt "$DIR_TEMP/"
 cp src/main/resources/banco-jgroups.xml "$DIR_TEMP/banco-jgroups.xml"
 
