@@ -54,21 +54,33 @@ NO WINDOWS
     banco.bat gateway
     banco.bat cliente
 
-  As variáveis NOMES, QUORUM e IP valem como no banco.sh. No Prompt de
-  Comando, defina-as antes com set, por exemplo: set IP=192.168.0.12
+  A variável QUORUM vale como no banco.sh. No Prompt de Comando, defina-a
+  antes com set, por exemplo: set QUORUM=3
 
 EM VÁRIAS MÁQUINAS
-  O banco.sh lê duas variáveis de ambiente:
-    IP     IP desta máquina na rede local (o RPC e o JGroups usam esta placa de rede)
-    NOMES  IP da máquina que executa "./banco.sh nomes" (padrão: localhost)
+  Não é preciso informar nenhum IP: os comandos são os mesmos de uma máquina só.
+  O programa descobre sozinho:
+    - o IP desta máquina: o da placa de rede da rota padrão, deixando de lado
+      placas virtuais e de VPN (VirtualBox, Hyper-V, WSL, Docker, Radmin, ...).
+      O RPC e o JGroups usam esse IP, mostrado ao iniciar na linha "[rede]".
+    - o servidor de nomes: cada processo pergunta por multicast UDP
+      (grupo 239.8.8.9, porta 45600) e o servidor de nomes responde.
+      Se o servidor de nomes ainda não subiu, ou cair e voltar em outra
+      máquina, os processos perguntam de novo.
+    - as réplicas umas das outras: protocolo PING do JGroups, também por
+      multicast UDP (portas abaixo).
 
-  Exemplo, na máquina 192.168.0.12, com o servidor de nomes em 192.168.0.10:
-    IP=192.168.0.12 NOMES=192.168.0.10 ./banco.sh dados
+  As máquinas precisam estar na mesma rede local, com multicast liberado
+  (alguns roteadores Wi-Fi e redes de visitantes bloqueiam), e o firewall
+  precisa aceitar o Java (no Windows, permitir o acesso quando perguntar).
 
-  Sem IP definido, o Java escolhe a placa de rede sozinho e pode escolher
-  a errada (por exemplo, a de uma VPN).
+  Se a escolha automática errar, ainda é possível fixar os endereços:
+    IP     IP desta máquina na rede local
+    NOMES  IP da máquina que executa "./banco.sh nomes"
+  Exemplo: IP=192.168.0.12 NOMES=192.168.0.10 ./banco.sh dados
 
 PORTAS MULTICAST (UDP)
+  Descoberta do servidor de nomes: 45600 (grupo 239.8.8.9).
   Cada camada usa uma porta própria, definida pelo programa conforme o papel:
     controle  45601
     dados     45602

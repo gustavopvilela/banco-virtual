@@ -2,6 +2,7 @@ package sistdist.banco;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.Map;
+import sistdist.banco.comum.Rede;
 
 public final class Main {
 
@@ -30,12 +31,35 @@ public final class Main {
             case "gateway" -> portaMulticastPadrao("45603");
             default -> { }
         }
+        configurarRede(papel);
         try {
             Class.forName(classe).getMethod("iniciar").invoke(null);
         } catch (ClassNotFoundException e) {
             System.out.println("Papel \"" + papel + "\" ainda não implementado (" + classe + ")");
         } catch (InvocationTargetException e) {
             throw (e.getCause() instanceof Exception ex) ? ex : e;
+        }
+    }
+
+    /**
+     * Usa o mesmo IP local no RMI (endereço gravado nos stubs) e no JGroups (bind_addr).
+     * O IP é escolhido sozinho por {@link Rede#ipLocal()}; -Djgroups.bind_addr ou
+     * -Djava.rmi.server.hostname dados na linha de comando têm precedência.
+     */
+    private static void configurarRede(String papel) {
+        String fixo = System.getProperty("jgroups.bind_addr");
+        if (fixo == null) {
+            fixo = System.getProperty("java.rmi.server.hostname");
+        }
+        String ip = fixo != null ? fixo : Rede.ipLocal().getHostAddress();
+        if (System.getProperty("jgroups.bind_addr") == null) {
+            System.setProperty("jgroups.bind_addr", ip);
+        }
+        if (System.getProperty("java.rmi.server.hostname") == null) {
+            System.setProperty("java.rmi.server.hostname", ip);
+        }
+        if (!papel.equals("cliente")) {
+            System.out.println("[rede] IP desta máquina: " + ip + (fixo != null ? " (informado)" : " (escolhido sozinho)"));
         }
     }
 

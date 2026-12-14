@@ -32,16 +32,27 @@ public final class Configuracao {
 
     private Configuracao() {}
 
+    /** Endereço do servidor de nomes, para mensagens (ver {@link Rede#localizarServidorDeNomes()}). */
     public static String hostNomes() {
-        return System.getProperty("banco.nomes", "localhost");
+        return Rede.servidorDeNomesConhecido();
     }
 
     public static String replica() {
         return System.getProperty("banco.replica", "1");
     }
 
+    /** Registro RMI do servidor de nomes, cujo endereço é descoberto por multicast. */
+    private static Registry registroDeNomes() throws RemoteException {
+        return LocateRegistry.getRegistry(Rede.localizarServidorDeNomes(), PORTA_NOMES);
+    }
+
     public static Remote buscar(String nome) throws RemoteException, NotBoundException {
-        return LocateRegistry.getRegistry(hostNomes(), PORTA_NOMES).lookup(nome);
+        try {
+            return registroDeNomes().lookup(nome);
+        } catch (RemoteException e) {
+            Rede.esquecerServidorDeNomes();
+            throw e;
+        }
     }
 
     public static void registrar(String nome, Remote stub) throws RemoteException, NotBoundException {
@@ -54,16 +65,21 @@ public final class Configuracao {
      * Devolve true se precisou registrar.
      */
     public static boolean garantirRegistro(String nome, Remote stub) throws RemoteException, NotBoundException {
-        Registry registro = LocateRegistry.getRegistry(hostNomes(), PORTA_NOMES);
         try {
-            if (stub.equals(registro.lookup(nome))) {
-                return false;
+            Registry registro = registroDeNomes();
+            try {
+                if (stub.equals(registro.lookup(nome))) {
+                    return false;
+                }
+            } catch (NotBoundException e) {
+                // nome ausente: registra abaixo
             }
-        } catch (NotBoundException e) {
-            // nome ausente: registra abaixo
+            ((Registrador) registro.lookup(REGISTRADOR)).registrar(nome, stub);
+            return true;
+        } catch (RemoteException e) {
+            Rede.esquecerServidorDeNomes();
+            throw e;
         }
-        ((Registrador) registro.lookup(REGISTRADOR)).registrar(nome, stub);
-        return true;
     }
 
     private static final List<FileLock> RESERVAS = new ArrayList<>();
