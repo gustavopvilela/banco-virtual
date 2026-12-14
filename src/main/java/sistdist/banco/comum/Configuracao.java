@@ -1,9 +1,19 @@
 package sistdist.banco.comum;
 
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.rmi.NotBoundException;
 import java.rmi.Remote;
 import java.rmi.RemoteException;
 import java.rmi.registry.LocateRegistry;
+import java.rmi.registry.Registry;
+import java.util.ArrayList;
+import java.util.List;
 
 public final class Configuracao {
 
@@ -36,5 +46,47 @@ public final class Configuracao {
 
     public static void registrar(String nome, Remote stub) throws RemoteException, NotBoundException {
         ((Registrador) buscar(REGISTRADOR)).registrar(nome, stub);
+    }
+
+    /**
+     * Confere se o nome aponta para este stub e refaz o registro se não apontar
+     * (por exemplo, depois que o servidor de nomes foi reiniciado e voltou vazio).
+     * Devolve true se precisou registrar.
+     */
+    public static boolean garantirRegistro(String nome, Remote stub) throws RemoteException, NotBoundException {
+        Registry registro = LocateRegistry.getRegistry(hostNomes(), PORTA_NOMES);
+        try {
+            if (stub.equals(registro.lookup(nome))) {
+                return false;
+            }
+        } catch (NotBoundException e) {
+            // nome ausente: registra abaixo
+        }
+        ((Registrador) registro.lookup(REGISTRADOR)).registrar(nome, stub);
+        return true;
+    }
+
+    private static final List<FileLock> RESERVAS = new ArrayList<>();
+
+    /**
+     * Impede que dois processos usem a mesma réplica (e o mesmo arquivo de estado)
+     * na mesma pasta, o que acontece quando se esquece de definir REPLICA.
+     */
+    public static synchronized void reservarReplica(String nome) {
+        try {
+            Files.createDirectories(Path.of("dados"));
+            FileChannel canal = FileChannel.open(Path.of("dados", nome + ".lock"),
+                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+            FileLock trava = canal.tryLock();
+            if (trava == null) {
+                throw new OverlappingFileLockException();
+            }
+            RESERVAS.add(trava);
+        } catch (OverlappingFileLockException | IOException e) {
+            System.err.println("Já existe um processo usando a réplica \"" + nome + "\" nesta pasta."
+                    + " Inicie cada réplica com um número diferente: REPLICA=<número> ./banco.sh "
+                    + nome.substring(0, nome.indexOf('-')));
+            System.exit(1);
+        }
     }
 }

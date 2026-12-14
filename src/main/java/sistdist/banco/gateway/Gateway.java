@@ -26,6 +26,13 @@ public class Gateway implements ServicoBanco, Receiver {
     private volatile ServicoControle controle;
     private volatile boolean souCoordenador;
 
+    /**
+     * Tentativas de falar com o "Controle", 1 s entre elas. Precisa cobrir a troca de
+     * coordenador do controle (cerca de 2 s); com só 2 tentativas o gateway respondia
+     * "indisponível" para transferências que tinham sido feitas.
+     */
+    private static final int TENTATIVAS_CONTROLE = 10;
+
     public Gateway() throws Exception {
         this.canal = new JChannel(Configuracao.PILHA_JGROUPS);
         this.canal.setName("gateway-" + Configuracao.replica());
@@ -49,6 +56,10 @@ public class Gateway implements ServicoBanco, Receiver {
         System.out.println("[gateway-" + Configuracao.replica() + "] Conectando ao canal "
                 + Configuracao.CANAL_GATEWAY + "...");
         canal.connect(Configuracao.CANAL_GATEWAY);
+
+        Thread conferencia = new Thread(this::conferirRegistro, "gateway-confere-registro");
+        conferencia.setDaemon(true);
+        conferencia.start();
 
         // Mantém o processo ativo (inclusive quando estiver como réplica reserva)
         manterVivo.await();
@@ -105,6 +116,27 @@ public class Gateway implements ServicoBanco, Receiver {
         }
     }
 
+    /** Se o servidor de nomes reiniciar, ele volta vazio: o coordenador se registra de novo. */
+    private void conferirRegistro() {
+        while (true) {
+            try {
+                Thread.sleep(5000);
+                ServicoBanco stub;
+                synchronized (this) {
+                    stub = stubProprio;
+                }
+                if (souCoordenador && stub != null && Configuracao.garantirRegistro(Configuracao.BANCO, stub)) {
+                    System.out.println("[gateway-" + Configuracao.replica() + "] Registro refeito como '"
+                            + Configuracao.BANCO + "'.");
+                }
+            } catch (InterruptedException e) {
+                return;
+            } catch (Exception e) {
+                // servidor de nomes fora do ar: tenta na próxima volta
+            }
+        }
+    }
+
     private synchronized ServicoControle obterControle(boolean forcarNovaBusca)
             throws RemoteException, NotBoundException {
         if (forcarNovaBusca || controle == null) {
@@ -119,8 +151,9 @@ public class Gateway implements ServicoBanco, Receiver {
     }
 
     private <T> Resposta<T> repassarAoControle(ChamadaControle<T> chamada) {
-        // Tentativa 0 usa o stub atual; tentativa 1 faz novo lookup após falha
-        for (int tentativa = 0; tentativa < 2; tentativa++) {
+        // Tentativa 0 usa o stub atual; as seguintes fazem novo lookup após falha.
+        // Repetir é seguro: a transferência leva o mesmo idOperacao em todas as tentativas.
+        for (int tentativa = 0; tentativa < TENTATIVAS_CONTROLE; tentativa++) {
             boolean forcarBusca = (tentativa > 0);
             try {
                 ServicoControle servico = obterControle(forcarBusca);
@@ -130,7 +163,7 @@ public class Gateway implements ServicoBanco, Receiver {
                         + "] Erro ao contatar '" + Configuracao.CONTROLE + "' (tentativa "
                         + (tentativa + 1) + "): " + e.getMessage());
                 controle = null;
-                if (tentativa == 0) {
+                if (tentativa < TENTATIVAS_CONTROLE - 1) {
                     try {
                         Thread.sleep(1000);
                     } catch (InterruptedException ie) {

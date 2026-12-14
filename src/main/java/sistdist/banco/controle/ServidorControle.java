@@ -111,6 +111,7 @@ public final class ServidorControle implements Receiver {
 
     @SuppressWarnings("deprecation")
     private void executa() throws Exception {
+        Configuracao.reservarReplica(ROTULO);
         log("iniciando; estado lido de " + arquivo.caminho() + ": " + estado.resumo()
                 + "; quórum de reinício = " + quorum);
 
@@ -131,6 +132,9 @@ public final class ServidorControle implements Receiver {
 
         tarefas.scheduleWithFixedDelay(estado::gravaEmDisco, INTERVALO_GRAVACAO_S, INTERVALO_GRAVACAO_S,
                 TimeUnit.SECONDS);
+        Thread conferencia = new Thread(this::confereRegistro, "controle-confere-registro");
+        conferencia.setDaemon(true);
+        conferencia.start();
 
         new CountDownLatch(1).await(); // o processo fica vivo até Ctrl+C ou kill
     }
@@ -316,6 +320,28 @@ public final class ServidorControle implements Receiver {
                 } catch (InterruptedException ie) {
                     return;
                 }
+            }
+        }
+    }
+
+    /** Se o servidor de nomes reiniciar, ele volta vazio: o coordenador se registra de novo. */
+    private void confereRegistro() {
+        while (true) {
+            try {
+                Thread.sleep(5000);
+                Remote stub;
+                synchronized (this) {
+                    stub = stubFachada;
+                }
+                View v = visao;
+                if (stub != null && v != null && canal.getAddress().equals(v.getCoord())
+                        && Configuracao.garantirRegistro(Configuracao.CONTROLE, stub)) {
+                    log("registro refeito como \"" + Configuracao.CONTROLE + "\" no servidor de nomes");
+                }
+            } catch (InterruptedException e) {
+                return;
+            } catch (Exception e) {
+                // servidor de nomes fora do ar: tenta na próxima volta
             }
         }
     }

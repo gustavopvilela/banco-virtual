@@ -47,6 +47,11 @@ public final class ServidorDados implements ServicoDados, Receiver {
     private final String nome = "dados-" + Configuracao.replica();
     private final Path arquivo = Path.of("dados", nome + ".bin");
     private final ScheduledExecutorService tarefas = Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledExecutorService registro = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "dados-registro");
+        t.setDaemon(true);
+        return t;
+    });
     private JChannel canal;
     private RpcDispatcher despachante;
     private ServicoDados stub;
@@ -64,6 +69,7 @@ public final class ServidorDados implements ServicoDados, Receiver {
     }
 
     private void inicia () throws Exception {
+        Configuracao.reservarReplica(nome);
         estado = carrega();
         stub = (ServicoDados) UnicastRemoteObject.exportObject(this, 0);
         canal = new JChannel(Configuracao.PILHA_JGROUPS).name(nome);
@@ -73,6 +79,18 @@ public final class ServidorDados implements ServicoDados, Receiver {
         canal.connect(Configuracao.CANAL_DADOS);
         tarefas.scheduleWithFixedDelay(this::sincronizaEstadoDaReplica, 1, 1, TimeUnit.SECONDS);
         tarefas.scheduleWithFixedDelay(this::imprimeAuditoria, 5, 5, TimeUnit.SECONDS);
+        registro.scheduleWithFixedDelay(this::confereRegistro, 5, 5, TimeUnit.SECONDS);
+    }
+
+    /** Se o servidor de nomes reiniciar, ele volta vazio: o coordenador se registra de novo. */
+    private void confereRegistro () {
+        if (!coordenador || !registrado) return;
+        try {
+            if (Configuracao.garantirRegistro(Configuracao.DADOS, stub)) log("Registro refeito como " + Configuracao.DADOS);
+        }
+        catch (Exception e) {
+            log("Servidor de nomes indisponível: " + e.getMessage());
+        }
     }
 
     private void encerra () {
@@ -302,8 +320,12 @@ public final class ServidorDados implements ServicoDados, Receiver {
     private Resposta<Void> escreve (Operacao op) throws RemoteException {
         if (!pronto) throw new RemoteException(INICIANDO);
         if (op.idOperacao() == null) return Resposta.falha("Operação sem identificador.");
+        // Com menos de QUORUM réplicas no grupo a escrita é recusada antes de ser aplicada.
+        // Assim toda escrita confirmada está em pelo menos QUORUM réplicas, e um reinício
+        // com QUORUM réplicas (2 * QUORUM > total) sempre inclui uma que a tem.
+        if (view.size() < QUORUM) throw new RemoteException("Réplicas de dados insuficientes para gravar (" + view.size() + "/" + QUORUM + ")");
 
-        return chamaGrupo(maioria(), "aplica", new Class<?>[]{Operacao.class}, op);
+        return chamaGrupo(Math.max(maioria(), QUORUM), "aplica", new Class<?>[]{Operacao.class}, op);
     }
 
     @Override
