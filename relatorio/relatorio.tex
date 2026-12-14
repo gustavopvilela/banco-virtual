@@ -1,0 +1,495 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------
+% Pacotes
+% ---------------------------------------------------------------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc,shapes.geometric}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+% ---------------------------------------------------------------
+% Cores e Estilo
+% ---------------------------------------------------------------
+\definecolor{azul}{HTML}{1F5A96}
+\definecolor{verde}{HTML}{2E7D4F}
+\definecolor{vermelho}{HTML}{B03A2E}
+\definecolor{cinza}{HTML}{666666}
+\definecolor{fundoCod}{HTML}{F7F8FA}
+
+\titleformat{\section}{\large\bfseries\color{azul}}{\thesection.}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.6em}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{1.0em}{0.4em}
+
+\setlist{itemsep=0.25em, topsep=0.35em}
+\captionsetup{font=small, labelfont=bf}
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[L]{\small\color{cinza}Banco Virtual Distribuído com JGroups \textperiodcentered{} Sistemas Distribuídos I}
+\fancyfoot[R]{\small\color{cinza}\thepage}
+
+\newcommand{\cod}[1]{\texttt{\small #1}}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{fundoCod},
+  keywordstyle=\color{azul}\bfseries,
+  commentstyle=\color{cinza},
+  stringstyle=\color{verde},
+  columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=true,
+  frame=single, rulecolor=\color{black!15},
+  xleftmargin=4pt, xrightmargin=4pt, aboveskip=0.6em, belowskip=0.6em,
+  showstringspaces=false, tabsize=4,
+  literate={á}{{\'a}}1 {à}{{\`a}}1 {ã}{{\~a}}1 {â}{{\^a}}1 {é}{{\'e}}1
+           {ê}{{\^e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ô}{{\^o}}1 {õ}{{\~o}}1
+           {ú}{{\'u}}1 {ç}{{\c c}}1 {Á}{{\'A}}1 {É}{{\'E}}1 {Ç}{{\c C}}1
+           {Ã}{{\~A}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1
+}
+
+% ---------------------------------------------------------------
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+  {\large\bfseries INSTITUTO FEDERAL DE EDUCAÇÃO, CIÊNCIA E TECNOLOGIA DE MINAS GERAIS}\\[0.3em]
+  {\normalsize Campus Formiga \textperiodcentered{} Bacharelado em Ciência da Computação}\\[0.2em]
+  {\normalsize Disciplina: Sistemas Distribuídos I}\\[3.0cm]
+
+  {\Large\bfseries Banco Virtual Distribuído com JGroups}\\[0.9em]
+  {\Large Arquitetura em Camadas Replicadas, Tolerância a Falhas por Colapso e Consistência de Estado}\\[3.0cm]
+
+  \begin{flushleft}
+  \hspace{1.0cm}\textbf{Integrantes do Grupo:}\\
+  \hspace{1.0cm}\begin{tabular}{@{}l l@{}}
+     & \textit{Gustavo Henrique Pereira Vilela} \\
+     & \textit{Iasmim Garcia Castro} \\
+     & \textit{Patrick Nunes Costa} \\
+  \end{tabular}
+  \end{flushleft}
+
+  \vfill
+  {\normalsize Formiga -- MG}\\
+  {\normalsize Dezembro de 2026}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ===============================================================
+\section{Introdução}
+% ===============================================================
+
+Este relatório descreve o projeto, a implementação e a avaliação experimental de um sistema bancário virtual distribuído desenvolvido em Java 17 com o \textit{framework} de comunicação em grupo \textbf{JGroups} (versão 5.3.24.Final) e chamadas remotas via \textbf{Java RMI}. O sistema atende aos requisitos de distribuição vertical (separação de responsabilidades em camadas distintas) e distribuição horizontal (replicação de processos dentro de cada camada), garantindo disponibilidade e consistência diante de falhas por colapso (\cod{kill -9}) e reinicializações completas do ambiente.
+
+As operações disponibilizadas ao usuário incluem abertura de conta com saldo inicial fixo de R\$~1.000,00, autenticação por identificador e senha, consulta de saldo, emissão de extrato cronológico, pesquisa de destinatários por trecho do nome e transferências monetárias entre contas distintas. Como mecanismo contínuo de verificação de invariantes, todas as réplicas de dados e a interface do cliente exibem informações de auditoria atestando que o montante circulante no banco permanece exatamente igual ao produto entre o número de contas abertas e o saldo inicial ($M = N \times \text{R\$ } 1.000,00$).
+
+% ===============================================================
+\section{Arquitetura Geral e Decisões Comuns}
+\label{sec:arquitetura}
+% ===============================================================
+
+\subsection{Distribuição Vertical e Horizontal}
+
+O sistema foi estruturado em três camadas servidoras independentes — \textbf{Gateway}, \textbf{Controle} e \textbf{Dados} — acompanhadas de um processo leve de \textbf{Servidor de Nomes} e de processos \textbf{Cliente} em linha de comando (CLI). Cada camada servidora constitui um grupo JGroups isolado com canal e porta multicast próprios, evitando interferência de tráfego de controle, eleições de coordenador ou detecção de suspeitas entre camadas distintas na mesma rede local.
+
+A comunicação intercamadas ocorre via Java RMI sempre direcionada ao \textbf{coordenador} (membro na posição 0 da \cod{View} do JGroups) da camada seguinte, que mantém seu \textit{stub} publicado no servidor de nomes. Internamente a cada canal, as réplicas coordenam-se por meio de \cod{JChannel} e \cod{RpcDispatcher}. A Figura~\ref{fig:arquitetura} ilustra a topologia completa do sistema.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  scale=0.88, transform shape,
+  no/.style={draw, thick, rounded corners=2pt, minimum width=2.1cm,
+             minimum height=0.75cm, align=center, font=\small, fill=white},
+  grupo/.style={draw, dashed, rounded corners=4pt, inner sep=6pt},
+  rmi/.style={-{Stealth[length=2.4mm]}, thick},
+  reg/.style={-{Stealth[length=2mm]}, cinza, densely dotted},
+  rot/.style={font=\footnotesize}
+]
+  \node[no, draw=azul, text=azul] (cli) at (0,0) {Cliente\\(CLI)};
+
+  \node[no, draw=azul, text=azul] (g1) at (3.6, 0.9)  {gateway 1\\\scriptsize coordenador};
+  \node[no, draw=azul, text=azul] (g2) at (3.6,-0.3)  {gateway 2};
+  \node[no, draw=azul, text=azul, minimum height=0.5cm] (g3) at (3.6,-1.2) {\dots};
+  \node[grupo, draw=azul, fit=(g1)(g2)(g3), label={[azul,font=\footnotesize]below:canal \cod{Gateway} (UDP 45603)}] (G) {};
+
+  \node[no, draw=verde, text=verde] (c1) at (7.5, 0.9)  {controle 1\\\scriptsize coordenador};
+  \node[no, draw=verde, text=verde] (c2) at (7.5,-0.3)  {controle 2};
+  \node[no, draw=verde, text=verde, minimum height=0.5cm] (c3) at (7.5,-1.2) {\dots};
+  \node[grupo, draw=verde, fit=(c1)(c2)(c3), label={[verde,font=\footnotesize]below:canal \cod{Controle} (UDP 45601)}] (C) {};
+
+  \node[no, draw=vermelho, text=vermelho] (d1) at (11.4, 0.9)  {dados 1\\\scriptsize coordenador};
+  \node[no, draw=vermelho, text=vermelho] (d2) at (11.4,-0.3)  {dados 2};
+  \node[no, draw=vermelho, text=vermelho, minimum height=0.5cm] (d3) at (11.4,-1.2) {\dots};
+  \node[grupo, draw=vermelho, fit=(d1)(d2)(d3), label={[vermelho,font=\footnotesize]below:canal \cod{Dados} (UDP 45602)}] (D) {};
+
+  \node[draw=vermelho, text=vermelho, cylinder, shape border rotate=90, aspect=0.25,
+        minimum width=1.1cm, minimum height=0.9cm, font=\scriptsize, align=center]
+        (disco) at (14.2,-0.3) {disco\\por réplica};
+
+  \node[no, draw=cinza, text=cinza, minimum width=6.2cm] (nomes) at (7.5,3.0)
+       {Servidor de Nomes (RMI TCP 1099 / Descoberta UDP 45600)\\\scriptsize \cod{Banco} \textperiodcentered{} \cod{Controle} \textperiodcentered{} \cod{Dados} \textperiodcentered{} \cod{Registrador}};
+
+  \draw[rmi, azul] (cli) -- node[above, rot]{RMI} (g1.west);
+  \draw[rmi, azul] (g1.east) -- node[above, rot]{RMI} (c1.west);
+  \draw[rmi, verde] (c1.east) -- node[above, rot]{RMI} (d1.west);
+  \draw[-, vermelho, thick] (D.east) -- (disco.west);
+
+  \draw[reg] (g1.north) |- node[pos=0.25, left, rot]{registra} ($(nomes.west)+(0,-0.15)$);
+  \draw[reg] (c1.north) -- node[pos=0.5, right, rot]{registra} (nomes.south);
+  \draw[reg] (d1.north) |- node[pos=0.25, right, rot]{registra} ($(nomes.east)+(0,-0.15)$);
+  \draw[reg] (cli.north) |- node[pos=0.2, left, rot]{lookup} ($(nomes.west)+(0,0.15)$);
+\end{tikzpicture}
+\caption{Arquitetura em três camadas replicadas com canais JGroups independentes e servidor de nomes RMI.}
+\label{fig:arquitetura}
+\end{figure}
+
+A Tabela~\ref{tab:processos} resume os cinco papéis executáveis empacotados no artefato único \cod{target/banco-virtual.jar} (invocados via \cod{./banco.sh <papel>}).
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Papéis de execução do sistema distribuído.}
+\label{tab:processos}
+\begin{tabularx}{\linewidth}{@{}l l l l X@{}}
+  \toprule
+  \textbf{Papel} & \textbf{Canal JGroups} & \textbf{Porta} & \textbf{Serviço RMI} & \textbf{Estado Mantido} \\
+  \midrule
+  \cod{nomes}    & ---             & TCP 1099 / UDP 45600 & \cod{Registrador} & Tabela de \textit{stubs} remotos (em memória) \\
+  \cod{gateway}  & \cod{Gateway}  & UDP 45603 & \cod{Banco}    & \textit{Stateless} (apenas eleição de coordenador) \\
+  \cod{cliente}  & ---             & ---       & ---            & \cod{token} da sessão ativa e ID da conta logada \\
+  \cod{controle} & \cod{Controle} & UDP 45601 & \cod{Controle} & Sessões ativas, último UID gerado e versão \\
+  \cod{dados}    & \cod{Dados}    & UDP 45602 & \cod{Dados}    & Contas, extratos, IDs de operação e versão \\
+  \bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Decisões Transversais de Projeto}
+
+\begin{itemize}
+  \item \textbf{Proxy de Registro Remoto (\cod{Registrador}):} No Java RMI padrão (conferido no bytecode do JDK 21 em \cod{sun.rmi.registry.RegistryImpl}), chamadas \cod{bind} e \cod{rebind} lançam \cod{AccessException} se não partirem da própria máquina onde o \cod{Registry} hospeda. Como os coordenadores das camadas executam em nós distintos da rede, o \cod{ServidorDeNomes} publica o objeto remoto \cod{Registrador}, que recebe os \textit{stubs} remotos e efetua o \cod{rebind} localmente. Além disso, cada coordenador mantém uma tarefa periódica (\cod{garantirRegistro}, a cada 5~s) que republica seu \textit{stub} caso o servidor de nomes seja reiniciado.
+  \item \textbf{Descoberta Automática de Rede (\cod{Rede.java} e \cod{Main.java}):} Em ambientes com múltiplas interfaces de rede (Docker, WSL, VirtualBox, VPNs), o RMI e o JGroups podem vincular-se a endereços não roteáveis entre máquinas. A classe \cod{Rede} consulta a interface da rota padrão do sistema operacional (abrindo um \cod{DatagramSocket} para \cod{192.0.2.1} sem transmitir pacotes), ignora interfaces virtuais e configura uniformemente \cod{jgroups.bind\_addr} e \cod{java.rmi.server.hostname}. Para localizar o \cod{ServidorDeNomes} sem necessidade de configurar IPs manualmente, os processos enviam sondas UDP multicast ao grupo \cod{239.8.8.9:45600} e obtêm o IP a partir da resposta unicast.
+  \item \textbf{Aritmética Monetária Exata e Idempotência:} Todos os saldos e valores são representados em centavos como inteiros de 64 bits (\cod{long}), evitando erros de arredondamento de ponto flutuante. Cada operação de escrita recebe um \cod{idOperacao} (UUID v4) gerado na origem (no cliente para transferências; no controle para aberturas), permitindo que retentativas após falhas de rede ou troca de coordenador sejam seguras e aplicadas no máximo uma vez.
+  \item \textbf{Segurança de Credenciais e Isolamento em Disco:} Senhas trafegam em texto apenas até a camada de controle, que calcula o resumo criptográfico \cod{SHA-256} antes de repassá-lo à camada de dados. Na mesma máquina, \cod{Configuracao.reservarReplica} adquire um \cod{FileLock} sobre \cod{dados/<papel>-<réplica>.lock}, impedindo que dois processos sobrescrevam o mesmo arquivo binário de estado por omissão da variável \cod{REPLICA}.
+\end{itemize}
+
+% ===============================================================
+\section{Camada de Borda: Gateway e Cliente}
+\label{sec:parteA}
+% ===============================================================
+
+\subsection{Gateway Replicado (Passivo-Ativo)}
+
+A classe \cod{Gateway} (\cod{sistdist.banco.gateway.Gateway}) atua como fachada de entrada do sistema bancário, implementando \cod{ServicoBanco} e \cod{org.jgroups.Receiver}. Todas as instâncias iniciadas conectam-se ao canal \cod{Gateway}, mas operam em regime \textbf{primário-reserva}:
+
+\begin{itemize}
+  \item \textbf{Eleição Determinística e Registro:} No método \cod{viewAccepted}, cada réplica verifica se ocupa a posição 0 da nova \cod{View} (\cod{membros.get(0).equals(canal.getAddress())}). Quando uma réplica assume a coordenação, ela dispara uma \textit{thread} dedicada (\cod{registrarComoBanco}) para exportar o \textit{stub} via \cod{UnicastRemoteObject.exportObject} e publicá-lo sob o nome \cod{"Banco"}, evitando bloquear a \textit{thread} interna de entrega de mensagens do JGroups. As réplicas seguintes mantêm o processo vivo em espera ativa (\cod{CountDownLatch}) para assumir imediatamente caso o coordenador sofra colapso.
+  \item \textbf{Desacoplamento e Retentativa contra Falhas no Controle:} O gateway não mantém estado de negócio nem acessa disco. Ele encapsula todas as chamadas à camada seguinte no método \cod{repassarAoControle}, que reutiliza o \textit{stub} \cod{ServicoControle} em cache e, diante de \cod{RemoteException} ou \cod{NotBoundException}, descarta a referência e realiza até \textbf{10 novas buscas} ao servidor de nomes com intervalo de \textbf{1~s}. Esse horizonte de $\approx 10\text{ s}$ cobre confortavelmente o tempo de detecção de falha e eleição do novo coordenador na camada de controle ($\approx 2\text{ a }5\text{ s}$), impedindo que uma transferência já submetida retorne falso erro de indisponibilidade ao cliente.
+\end{itemize}
+
+\subsection{Cliente de Linha de Comando e Reconexão Transparente}
+
+A classe \cod{Cliente} (\cod{sistdist.banco.cliente.Cliente}) fornece a interface textual com menus separados para usuários não autenticados (abertura de conta e login) e autenticados (saldo, extrato, pesquisa por nome, transferência e logout):
+
+\begin{itemize}
+  \item \textbf{Fluxo de Transferência e Usabilidade:} O usuário informa apenas parte do nome do destinatário; o cliente consulta \cod{requisitaPesquisaPorNome}, exibe uma lista numerada dos resultados e lê o valor em formato monetário brasileiro (\cod{R\$ 1.234,56}), convertido pelo parser \cod{parseValorCentavos}. Antes da chamada remota, o cliente gera um único \cod{UUID} (\cod{idOperacao}).
+  \item \textbf{Reconexão Transparente:} Todas as operações passam pelo envoltório \cod{chamarBanco}. Caso ocorra \cod{RemoteException} ou \cod{NotBoundException} (por exemplo, após um \cod{kill -9} no coordenador de gateway), o cliente invalida o \textit{stub} local e executa até \textbf{6 tentativas} espaçadas de \textbf{1~s}, repetindo a chamada com o mesmo \cod{token} de sessão e o mesmo \cod{idOperacao}. Como as sessões residem na camada de controle, o usuário permanece autenticado sem perceber a queda do gateway.
+  \item \textbf{Rodapé Contínuo de Auditoria:} Antes de cada leitura de opção do menu (inclusive antes do login), \cod{exibirRodapeAuditoria} consulta \cod{requisitaAuditoria()} e imprime o montante total, o número de contas, o valor esperado e o status (\cod{OK} ou \cod{DIVERGENTE}).
+\end{itemize}
+
+\subsection{Teste Isolado com Dublê}
+
+Para validar a borda independentemente das camadas de controle e dados, implementou-se \cod{ControleFalso}, um servidor RMI em memória que simula abertura de contas, autenticação por token, regras de saldo e auditoria. Esse dublê permitiu verificar a reconexão transparente do cliente entre dois gateways em máquinas distintas antes da integração final.
+
+% ===============================================================
+\section{Pilha de Protocolos JGroups e Recursos Opcionais}
+\label{sec:pilha}
+% ===============================================================
+
+Os três canais (\cod{Gateway}, \cod{Controle} e \cod{Dados}) compartilham a mesma definição XML em \cod{src/main/resources/banco-jgroups.xml}, diferenciando-se em tempo de execução pela porta multicast (\cod{banco.mcast\_port}) atribuída por \cod{Main}. A pilha foi mantida enxuta, contendo apenas os protocolos necessários aos requisitos de descoberta, detecção de falhas, confiabilidade, ordenação total e sincronização de estado. A Tabela~\ref{tab:protocolos} detalha cada camada da pilha configurada.
+
+{\small
+\setlength{\LTpre}{0.4em}\setlength{\LTpost}{0.4em}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.21\linewidth} >{\raggedright\arraybackslash}p{0.26\linewidth} >{\raggedright\arraybackslash}p{0.15\linewidth} >{\raggedright\arraybackslash}p{0.32\linewidth}@{}}
+  \toprule
+  \textbf{Protocolo} & \textbf{Parâmetros} & \textbf{Camadas} & \textbf{Função e Justificativa} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Protocolo} & \textbf{Parâmetros} & \textbf{Camadas} & \textbf{Função e Justificativa} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \cod{UDP} & \cod{bind\_addr} (auto), \cod{mcast\_port} (45601--45603) & Todas & Transporte IP multicast (1-para-N eficiente) e unicast via datagramas UDP com portas isoladas por camada. \\
+  \cod{PING} & padrões & Todas & Descoberta dinâmica de membros na LAN via multicast durante o ingresso no canal. \\
+  \cod{MERGE3} & \cod{min\_interval=10s}, \cod{max\_interval=30s} & Todas (tratado em Dados) & Detecta subgrupos isolados após partição de rede e emite \cod{MergeView} para reconciliação de estado. \\
+  \cod{FD\_SOCK2} & padrões & Todas & Detecção imediata de colapso de processo (\cod{kill -9}) pelo fechamento de \textit{sockets} TCP em anel pelo SO. \\
+  \cod{FD\_ALL3} & \cod{timeout=4s}, \cod{interval=1s} & Todas & Detecção complementar por \textit{heartbeats} (1~s) para falhas silenciosas de rede ou travamento de JVM (suspeita em 4~s). \\
+  \cod{VERIFY\_SUSPECT2} & \cod{timeout=1s} & Todas & Confirma a inatividade do membro suspeito por 1~s antes da exclusão, evitando falsos positivos por picos de carga/GC. \\
+  \cod{BARRIER} & padrões & Controle, Dados & Bloqueia a passagem de mensagens durante operações críticas de transferência de estado. \\
+  \cod{pbcast.NAKACK2} & \cod{xmit\_interval=0.5s} & Todas & Entrega multicast confiável (retransmissão por NACK a cada 0,5~s) e ordenação FIFO por remetente. \\
+  \cod{UNICAST3} & \cod{xmit\_interval=0.5s} & Controle, Dados & Entrega unicast confiável e ordenada para RPCs diretos (balanceamento e respostas de consulta). \\
+  \cod{pbcast.STABLE} & \cod{desired\_avg\_gossip=50s}, \cod{max\_bytes=4M} & Todas & Coleta de lixo distribuída dos buffers de retransmissão do \cod{NAKACK2} após confirmação global. \\
+  \cod{pbcast.GMS} & \cod{join\_timeout=1s} & Todas & Gerência de visão (\cod{View}) e eleição do coordenador (posição 0); \cod{join\_timeout=1s} agiliza a formação inicial. \\
+  \cod{UFC} & \cod{max\_credits=2M}, \cod{min\_threshold=0.4} & Todas (Opcional A7) & Controle de fluxo unicast por créditos (2~MB) para evitar saturação de receptores lentos. \\
+  \cod{MFC} & \cod{max\_credits=2M}, \cod{min\_threshold=0.4} & Controle, Dados (Opcional A7) & Controle de fluxo multicast por créditos em rajadas de escritas replicadas. \\
+  \cod{SEQUENCER} & padrões & Controle, Dados & Ordenação total via coordenador para mensagens multicast sem flag \cod{OOB}, garantindo sequência idêntica de estado. \\
+  \cod{FRAG2} & \cod{frag\_size=60K} & Controle, Dados (Opcional A7) & Fragmentação de mensagens maiores que 60~KB (fotografias de estado e extratos extensos) para caber no MTU UDP. \\
+  \cod{pbcast.STATE\_TRANSFER} & padrões & Controle, Dados & Transferência síncrona de estado (\cod{getState}/\cod{setState}) para réplicas novas ou desatualizadas. \\
+  \cod{CENTRAL\_LOCK2} & padrões & Controle & Tabela centralizada de travas distribuídas no coordenador para o \cod{LockService}. \\
+  \cod{COUNTER} & padrões & Controle & Contador atômico distribuído para o \cod{CounterService} na geração de UIDs de contas. \\
+\end{longtable}
+}
+
+\subsection{Recursos Opcionais Avaliados e Achado Empírico com \cod{COMPRESS}}
+
+Entre os recursos opcionais de pilha, foram incorporados e validados:
+\begin{enumerate}
+  \item \textbf{Controle de Fluxo (\cod{UFC} e \cod{MFC}):} Configurados com orçamento de 2~MB e reposição ao atingir 40\% (\cod{min\_threshold="0.4"}), impedindo que rajadas concorrentes nos testes de carga (\cod{TesteControle} e \cod{TesteDados}) saturem os buffers de rede.
+  \item \textbf{Fragmentação de Mensagens (\cod{FRAG2}):} Configurado em \cod{60K}, assegurando que transferências de estado serializadas (\cod{STATE\_TRANSFER}) com centenas de transações ultrapassem com segurança o limite de 65.507 bytes de datagramas UDP IPv4.
+  \item \textbf{Descarte Intencional do \cod{COMPRESS}:} Durante os testes de integração, o protocolo \cod{COMPRESS} foi inicialmente inserido na pilha, mas observou-se que a implementação do JGroups 5.3.24 descartava respostas de RPC multicast cujo tamanho excedia \cod{min\_size}, provocando \textit{timeouts} espúrios nas chamadas síncronas do \cod{RpcDispatcher}. Por essa razão, o protocolo foi removido e documentado no próprio arquivo XML.
+\end{enumerate}
+
+\subsection{Tempos de Descoberta e Detecção de Falhas}
+
+Com os parâmetros adotados (\cod{GMS.join\_timeout=1s}, \cod{FD\_SOCK2}, \cod{FD\_ALL3.timeout=4s} e \cod{VERIFY\_SUSPECT2.timeout=1s}), o comportamento temporal observado nos testes de bancada foi:
+\begin{itemize}
+  \item \textbf{Ingresso de novo membro:} Como o \cod{PING} recebe resposta imediata do coordenador existente na LAN, uma nova réplica integra-se à \cod{View} em menos de $1\text{ s}$ (limitado a no máximo $1\text{ s}$ pelo \cod{join\_timeout} quando o primeiro nó cria o grupo).
+  \item \textbf{Detecção de falha por colapso (\cod{kill -9}):} O encerramento abrupto do processo fecha imediatamente a conexão TCP monitorada pelo \cod{FD\_SOCK2}; somando o intervalo de verificação de \cod{1~s} do \cod{VERIFY\_SUSPECT2}, a nova \cod{View} é instalada e o novo coordenador publica seu \textit{stub} no servidor de nomes em aproximadamente \textbf{1,2~s a 2,0~s} (motivo pelo qual os \textit{timeouts} de retentativa do \cod{Gateway} e do \cod{Cliente} foram dimensionados para $6\text{ a }10\text{ s}$). Em falhas silenciosas sem fechamento de \textit{socket}, o limite superior é determinado por $\text{FD\_ALL3 (4~s)} + \text{VERIFY\_SUSPECT2 (1~s)} \approx 5\text{ s}$.
+\end{itemize}
+
+% ===============================================================
+% Inclusão modular das seções das Partes B e C
+% ===============================================================
+\IfFileExists{parte-b.tex}{\input{parte-b}}{}
+\IfFileExists{parte-c.tex}{\input{parte-c}}{}
+
+% ===============================================================
+\section{Fluxo Ponta a Ponta e Validação Experimental}
+\label{sec:validacao}
+% ===============================================================
+
+A Figura~\ref{fig:fluxo-transferencia} sintetiza a interação entre todas as camadas durante uma transferência monetária, evidenciando o papel de cada mecanismo distribuído desde a geração do \cod{idOperacao} no cliente até a persistência atômica nas réplicas de dados.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  scale=0.84, transform shape,
+  font=\footnotesize,
+  ator/.style={draw, thick, rounded corners=2pt, minimum width=2.2cm, minimum height=0.8cm, fill=white, align=center},
+  seta/.style={-{Stealth[length=2.2mm]}, thick},
+  retorno/.style={-{Stealth[length=2.2mm]}, dashed, cinza}
+]
+  % Atores (espaçamento horizontal de 4.6 cm entre colunas)
+  \node[ator, draw=azul, text=azul] (cli) at (0,0) {Cliente};
+  \node[ator, draw=azul, text=azul] (gtw) at (4.6,0) {Gateway\\(Coord.)};
+  \node[ator, draw=verde, text=verde] (ctr) at (9.2,0) {Controle\\(Coord. $\to$ Réplica)};
+  \node[ator, draw=vermelho, text=vermelho] (dad) at (13.8,0) {Dados\\(Coord. + Réplicas)};
+
+  % Linhas de vida
+  \draw[cinza] (cli.south) -- (0,-8.6);
+  \draw[cinza] (gtw.south) -- (4.6,-8.6);
+  \draw[cinza] (ctr.south) -- (9.2,-8.6);
+  \draw[cinza] (dad.south) -- (13.8,-8.6);
+
+  % Passo 1
+  \draw[seta, azul] (0,-1.35) -- node[above, align=center]{1. \cod{requisitaTransferencia}\\(\cod{token, dest, val, idOp})} (4.6,-1.35);
+
+  % Passo 2
+  \draw[seta, azul] (4.6,-2.25) -- node[above, align=center]{2. \cod{realizaTransferencia}\\(RMI com \textit{retry})} (9.2,-2.25);
+
+  % Passos 3 e 4 (caixa no Controle)
+  \node[draw=verde, fill=verde!6, rounded corners=2pt, align=left, inner sep=5pt] at (9.2,-3.3)
+    {3. Sorteia réplica (\cod{OOB})\\4. Valida \cod{token} e adquire\\\quad\cod{lockContas(min, max)}};
+
+  % Passo 5
+  \draw[seta, verde] (9.2,-4.55) -- node[above, align=center]{5. \cod{transfere} (RMI)} (13.8,-4.55);
+
+  % Passos 6 e 7 (caixa nos Dados)
+  \node[draw=vermelho, fill=vermelho!6, rounded corners=2pt, align=left, inner sep=5pt] at (13.8,-5.6)
+    {6. Multicast \cod{SEQUENCER}\\7. Confere saldo, aplica,\\\quad grava em disco (quórum)};
+
+  % Passos 8, 9 e 10 (retornos bem abaixo da caixa vermelha)
+  \draw[retorno] (13.8,-6.85) -- node[above]{8. \cod{Resposta.sucesso}} (9.2,-6.85);
+  \draw[retorno] (9.2,-7.55) -- node[above]{9. \cod{unlockContas} + retorno} (4.6,-7.55);
+  \draw[retorno] (4.6,-8.25) -- node[above]{10. Exibe saldo + auditoria} (0,-8.25);
+\end{tikzpicture}
+\caption{Sequência de execução de uma transferência entre camadas.}
+\label{fig:fluxo-transferencia}
+\end{figure}
+
+\subsection{Roteiro de Testes em Múltiplas Máquinas}
+
+O sistema foi validado tanto por drivers automatizados de carga e concorrência (\cod{TesteControle} com 100 transferências cruzadas simultâneas em 10 \textit{threads} e \cod{TesteDados} com 8 \textit{threads} concorrentes) quanto em implantação distribuída envolvendo múltiplos processos em máquinas distintas na mesma rede local:
+\begin{enumerate}
+  \item \textbf{Operação Nominal e Auditoria:} Criação de contas com nomes variados, verificação de rejeição de duplicidades (insensível a maiúsculas e espaços extras), pesquisa por trecho de nome e transferências entre clientes distintos com conferência contínua do rodapé de auditoria.
+  \item \textbf{Colapso de Coordenadores (\cod{kill -9}):} Encerramento abrupto do coordenador de cada camada (\cod{dados-1}, \cod{controle-1} e \cod{gateway-1}) individualmente durante o uso ativo do cliente. Em todos os casos, o membro na posição 1 assumiu a coordenação, realizou o \cod{rebind} via \cod{Registrador} e as requisições em curso foram concluídas sem perda de sessão nem duplicação de débito.
+  \item \textbf{Reingresso e Atualização Incremental:} Uma réplica de dados foi encerrada, 20 transferências foram executadas no grupo ativo e a réplica foi religada. Os logs confirmaram o recebimento apenas do delta de operações faltantes pelo canal ordenado, convergindo para a mesma versão e montante das demais.
+  \item \textbf{Reinício Completo com Quórum:} Todas as réplicas foram derrubadas em sequência intercalada com operações e religadas em ordem inversa. O sistema bloqueou logins e aberturas enquanto o número de réplicas vivas era inferior a \cod{QUORUM=2} e, ao atingir o quórum, elegeu automaticamente o estado de maior versão.
+\end{enumerate}
+
+% ===============================================================
+\section{Pontos Fortes, Limitações e Melhorias Futuras}
+\label{sec:conclusao}
+% ===============================================================
+
+\subsection{Pontos Fortes da Arquitetura}
+
+\begin{itemize}
+  \item \textbf{Tolerância a Falhas Fim a Fim e Idempotência:} A combinação de reeleição automática de coordenador nos três canais JGroups, retentativas transparentes no cliente e no gateway, e deduplicação por \cod{idOperacao} na camada de dados garante semântica \textit{exactly-once} efetiva mesmo diante de colapsos durante transferências.
+  \item \textbf{Sincronização Incremental sem Ambiguidade:} O envio do pedido de sincronização (\cod{sincroniza}) pelo mesmo canal em ordem total (\cod{SEQUENCER}) usado pelas escritas cria uma barreira lógica exata entre operações passadas e concorrentes, evitando perda de mensagens durante a entrada de novas réplicas.
+  \item \textbf{Zero Configuração de Rede na LAN:} A detecção automática da interface física de rota padrão e a descoberta do servidor de nomes por multicast UDP (\cod{239.8.8.9:45600}) eliminam falhas comuns de vinculação em placas virtuais e facilitam a implantação em laboratório.
+  \item \textbf{Persistência Atômica:} O padrão de gravação em arquivo temporário seguida de \cod{Files.move(..., ATOMIC\_MOVE)} protege o estado em disco das camadas de controle e dados contra corrupção por encerramento abrupto.
+\end{itemize}
+
+\subsection{Limitações e Trabalhos Futuros}
+
+\begin{itemize}
+  \item \textbf{Ponto Único de Falha no Servidor de Nomes:} Embora o sistema se recupere caso o \cod{ServidorDeNomes} seja reiniciado (via \cod{esquecerServidorDeNomes} e \cod{garantirRegistro}), durante o intervalo em que ele estiver fora do ar novos \textit{lookups} ficam bloqueados. Como evolução, o próprio servidor de nomes poderia ser replicado ou substituído por descoberta direta dos coordenadores via multicast.
+  \item \textbf{Custo de Coordenação em Duas Fases (Trava + Ordem Total):} A camada de controle adquire travas distribuídas via \cod{CENTRAL\_LOCK2} antes de submeter a transferência à camada de dados, que por sua vez ordena todas as escritas pelo \cod{SEQUENCER}. Embora isso demonstre explicitamente a prevenção de \textit{deadlock} por ordenação de recursos, em cargas muito altas a serialização na camada de dados já seria suficiente para garantir exclusão mútua, tornando a trava no controle redundante em termos de throughput.
+  \item \textbf{Uso de API Depreciada no JGroups 5.3:} A classe \cod{org.jgroups.blocks.locking.LockService} encontra-se marcada como \cod{@Deprecated} no JGroups 5.3.24, embora permaneça funcional.
+  \item \textbf{Comunicação em Texto Claro e Partições Severas:} O tráfego RMI e JGroups não utiliza TLS nem \cod{ASYM\_ENCRYPT}, sendo adequado apenas a redes locais confiáveis. Além disso, embora o \cod{MERGE3} reconcilie estados após partições transitórias adotando a maior versão, operações conflitantes escritas em partições minoritárias são impedidas apenas pela exigência de \cod{QUORUM} nas escritas.
+\end{itemize}
+
+\end{document}
+
+% ===============================================================
+\section{Camada de Controle}
+\label{sec:parteB}
+% ===============================================================
+
+A camada de controle (\cod{sistdist.banco.controle}) situa-se entre o gateway e a camada de dados. Suas responsabilidades abrangem a gestão de sessões autenticadas, a geração distribuída de identificadores de conta, o controle de concorrência entre transferências simultâneas e o balanceamento de carga entre suas réplicas.
+
+\subsection{Coordenação e Balanceamento de Carga}
+
+Cada réplica (\cod{ServidorControle}) participa do canal JGroups \cod{Controle} (porta UDP \cod{45601}) equipado com \cod{RpcDispatcher}, \cod{CounterService} e \cod{LockService}. O membro na posição 0 da \cod{View} exporta \cod{FachadaControle} e registra o serviço \cod{"Controle"} no servidor de nomes.
+
+Para evitar que o coordenador concentre todo o processamento de regras de negócio, o método \cod{ServidorControle.repassa} implementa balanceamento de carga dinâmico:
+\begin{enumerate}
+  \item A lista de membros da \cod{View} atual é embaralhada (\cod{Collections.shuffle}) a cada requisição recebida.
+  \item O coordenador encaminha a chamada (\cod{atende*}) à réplica sorteada utilizando \cod{despachante.callRemoteMethod} com \cod{ResponseMode.GET\_FIRST} e a flag \cod{Message.Flag.OOB}. O uso de \cod{OOB} evita que requisições independentes fiquem retidas na fila de ordenação FIFO do remetente.
+  \item Caso o membro sorteado seja o próprio coordenador, a chamada é executada diretamente na \textit{thread} RMI corrente (\cod{chamada.invoke(this)}) sem passar pelo canal JGroups. Essa decisão evita um auto-bloqueio (\textit{thread-pool starvation}): se a chamada ocupasse uma \textit{thread} de entrega do JGroups enquanto aguarda resposta do \cod{LockService}, a mensagem de liberação da trava poderia ficar bloqueada atrás dela. Se uma réplica remota sorteada falhar durante a chamada, o coordenador tenta automaticamente o próximo membro da lista.
+\end{enumerate}
+
+\subsection{Sessões Replicadas e Transferência de Estado}
+
+O estado da camada de controle (\cod{EstadoControle}) armazena o mapeamento de sessões ativas (\cod{token} $\to$ \cod{idConta}), o último identificador de conta gerado (\cod{ultimoUid}), um contador monotônico de versão (\cod{versao}) e um conjunto circular com os últimos 2.000 IDs de atualização aplicados (\cod{LIMITE\_RECENTES = 2000}).
+
+Toda alteração de estado — abertura de sessão (\cod{ABRE\_SESSAO}), encerramento (\cod{ENCERRA\_SESSAO}) ou registro de novo UID (\cod{NOVO\_UID}) — é encapsulada no registro \cod{Atualizacao} e difundida via \cod{despachante.callRemoteMethods} com \cod{ResponseMode.GET\_ALL} e \textbf{sem a flag \cod{OOB}}. Dessa forma, as mensagens atravessam o protocolo \cod{SEQUENCER} e são aplicadas na exata mesma ordem total em todas as réplicas, garantindo que qualquer réplica reconheça imediatamente um login efetuado em outra.
+
+Quando uma réplica nova ingressa no grupo, \cod{sincronizaEstadoDaReplica()} (disparado de \cod{viewAccepted} em executor assíncrono) solicita a fotografia do estado ao coordenador via \cod{canal.getState()} (\cod{STATE\_TRANSFER}). Enquanto a sincronização não conclui (\cod{sincronizado == false}), atualizações recebidas pelo canal são armazenadas em uma fila temporária (\cod{EstadoReplicado.fila}); ao instalar a fotografia recebida em \cod{setState}, a fila é aplicada por cima descartando eventuais atualizações já contidas no estado pelo seu \cod{id}.
+
+\subsection{Geração Distribuída de UIDs e Recuperação no Reinício}
+
+Na abertura de conta (\cod{OperacoesControle.criaNovaConta}), o identificador numérico único é obtido por meio de um contador atômico distribuído (\cod{SyncCounter}) criado via \cod{CounterService.getOrCreateSyncCounter("contas", 0)}, sustentado pelo protocolo \cod{COUNTER}.
+
+Como o protocolo \cod{COUNTER} do JGroups mantém seu valor exclusivamente em memória volátil, um desligamento total das réplicas de controle faz o contador reiniciar em zero. Para impedir a reutilização de identificadores, tanto o método \cod{ajustaContador()} (executado após a rodada de quórum) quanto \cod{proximoUid()} consultam o máximo entre o último UID persistido no disco do controle e o maior ID existente na camada de dados ($\max(\text{maiorIdConta()}, \text{ultimoUid()})$), avançando o \cod{SyncCounter} via \cod{set} ou \cod{compareAndSet} antes de emitir o próximo número.
+
+\subsection{Travas Distribuídas e Prevenção de Deadlock}
+
+Antes de submeter uma transferência à camada de dados, a réplica atendente adquire exclusão mútua sobre as duas contas envolvidas por meio da classe \cod{TravasContas}, apoiada no \cod{LockService} sobre o protocolo \cod{CENTRAL\_LOCK2}:
+
+\begin{itemize}
+  \item \textbf{Quebra de Espera Circular:} As travas (\cod{"conta-<id>"}) são sempre requisitadas em ordem global crescente de identificador ($\min(\text{origem}, \text{destino})$ primeiro, seguida de $\max(\text{origem}, \text{destino})$) e liberadas na ordem inversa em bloco \cod{finally}. Como todas as réplicas obedecem à mesma ordem total de aquisição, a formação de ciclos de espera (\textit{deadlock}) é impossível.
+  \item \textbf{Tentativas Curtas contra Retenção Prolongada:} Em vez de bloquear indefinidamente, \cod{lockContas} realiza tentativas curtas de \cod{1.500~ms} (\cod{tryLock}) dentro de um orçamento máximo configurável (\cod{banco.trava\_ms}, padrão \cod{10.000~ms}). Se a segunda trava não for obtida no prazo, a primeira é imediatamente liberada e a réplica aguarda um recuo aleatório entre \cod{20~ms} e \cod{100~ms} antes de tentar novamente, devolvendo \textit{``Sistema ocupado, tente novamente''} caso o tempo total se esgote.
+\end{itemize}
+
+\subsection{Persistência em Disco e Reinício com Quórum}
+
+Cada atualização aplicada é persistida imediatamente (além de uma gravação periódica de segurança a cada \cod{5~s}) em \cod{dados/controle-<réplica>.bin} via \cod{ArquivoDeEstado}, que escreve em arquivo temporário e executa \cod{Files.move(..., ATOMIC\_MOVE, REPLACE\_EXISTING)}.
+
+Em um reinício total do grupo (\cod{rodadaDeQuorum}), o coordenador mantém \cod{pronto = false} até que a \cod{View} atinja \cod{banco.quorum} membros (padrão 2). Em seguida, consulta \cod{rpcVersao()} de todos os participantes (\cod{GET\_ALL}), copia o estado da réplica com maior versão via \cod{canal.getState(maisAtual, ...)} e difunde o estado vencedor (\cod{rpcInstalaEstado}). Além disso, operações de abertura de conta e login consultam \cod{dados.pronto()} e recusam atendimento enquanto a camada de dados não concluir sua própria sincronização de quórum.
+
+\subsection{Avaliação da Camada de Controle}
+
+\begin{itemize}
+  \item \textbf{Pontos Fortes:} O balanceamento com fallback automático distribui a carga de hash SHA-256 e coordenação RMI entre as réplicas; a replicação de sessões garante sobrevivência do login a falhas de qualquer nó; e os testes de estresse com \cod{DadosFalso} (configurado com atraso artificial de \cod{20~ms} sem trava interna) confirmaram que 100 transferências cruzadas simultâneas encerram sem perda de atualizações nem divergência contábil.
+  \item \textbf{Pontos Fracos:} A dependência de \cod{LockService} utiliza uma classe marcada como \cod{@Deprecated} no JGroups 5.3; além disso, o modelo centralizado do \cod{CENTRAL\_LOCK2} concentra a coordenação de travas no coordenador do canal, o que pode gerar contenção em transferências repetidas sobre uma mesma conta popular (mitigada pelo recuo aleatório em \cod{TravasContas}).
+\end{itemize}
+
+% ===============================================================
+\section{Camada de Dados}
+\label{sec:parteC}
+% ===============================================================
+
+A camada de dados (\cod{sistdist.banco.dados}) é responsável pelo armazenamento durável das contas, saldos e extratos, bem como pela garantia de consistência forte entre as réplicas que compõem o canal JGroups \cod{Dados} (porta UDP \cod{45602}).
+
+\subsection{Replicação Ativa e Ordem Total}
+
+O sistema adota o modelo de \textbf{replicação ativa (máquina de estados replicada)}. Cada instância de \cod{ServidorDados} mantém uma cópia completa do objeto \cod{Estado} em memória e em disco. O coordenador (posição 0 da \cod{View}) exporta \cod{ServicoDados} como \cod{"Dados"} no servidor de nomes e converte requisições RMI em chamadas de grupo via \cod{RpcDispatcher}.
+
+Para assegurar que todas as réplicas evoluam de forma rigorosamente idêntica:
+\begin{itemize}
+  \item O coordenador define o carimbo de tempo da operação (\cod{System.currentTimeMillis()}) uma única vez antes da difusão e constrói um registro imutável \cod{Operacao} (\cod{Operacao.Abertura} ou \cod{Operacao.Transferencia}).
+  \item A chamada ao grupo é enviada por multicast com \cod{ResponseMode.GET\_ALL} e \textbf{sem a flag \cod{OOB}}, forçando sua passagem pelo protocolo \cod{SEQUENCER}. Como o \cod{SEQUENCER} serializa todas as mensagens em uma ordem total única, a $k$-ésima escrita entregue é idêntica em todas as réplicas, dispensando uso de relógios locais ou sorteios na aplicação das regras de negócio.
+\end{itemize}
+
+\subsection{Políticas de Escrita e Leitura por Acordo}
+
+As operações sobre o grupo utilizam o filtro customizado \cod{Maioria} (\cod{org.jgroups.blocks.RspFilter}), que contabiliza votos idênticos não nulos e libera a chamada assim que o limiar de respostas concordantes é alcançado, sem precisar aguardar réplicas lentas:
+
+\begin{itemize}
+  \item \textbf{Escritas por Quórum de Maioria:} Tanto \cod{criaConta} quanto \cod{transfere} verificam previamente se \cod{pronto == true} e se \cod{view.size() >= QUORUM} (padrão 2). A escrita só é confirmada ao chamador quando pelo menos $\max(\lfloor N/2 \rfloor + 1, \text{QUORUM})$ réplicas devolvem exatamente o mesmo \cod{Resposta<Void>}. Em um grupo de 3 réplicas com \cod{QUORUM=2}, qualquer escrita confirmada reside em pelo menos 2 nós, garantindo interseção não vazia em reinicializações com quórum.
+  \item \textbf{Leituras Críticas por Maioria:} \cod{consultaSaldo}, \cod{consultaExtrato} e \cod{auditoria} exigem acordo de maioria ($\lfloor N/2 \rfloor + 1$ respostas idênticas via filtro \cod{Maioria}), impedindo que uma réplica atrasada devolva saldo desatualizado.
+  \item \textbf{Leituras Monotônicas por Primeira Resposta:} \cod{pesquisaPorNome}, \cod{confereCredenciais} e \cod{maiorIdConta} utilizam limiar de 1 resposta (\cod{chamaGrupo(1, ...)}), reduzindo a latência para consultas sobre dados imutáveis ou estritamente crescentes.
+\end{itemize}
+
+\subsection{Regras de Negócio Determinísticas e Idempotência}
+
+A classe \cod{Estado} concentra toda a lógica contábil de forma determinística:
+\begin{itemize}
+  \item \textbf{Idempotência por \cod{idOperacao}:} O mapa \cod{aplicadas} associa cada \cod{idOperacao} (UUID) ao respectivo \cod{Resposta<Void>}. Se uma requisição repetida chegar após falha de comunicação ou troca de coordenador, \cod{Estado.aplica} devolve o resultado armazenado sem alterar saldos, extratos ou a \cod{versao} da réplica.
+  \item \textbf{Abertura de Conta (\cod{criaConta}):} Normaliza o nome do titular (removendo espaços excedentes e convertendo para minúsculas) e verifica unicidade no índice \cod{idPorNome}. Estando válido, cria a conta com saldo inicial de \cod{100.000} centavos (R\$~1.000,00) e insere o lançamento \cod{Transacao.Tipo.ABERTURA} no extrato.
+  \item \textbf{Transferência (\cod{transfereValor}):} Recusa valores $\le 0$, origem igual ao destino, contas inexistentes ou saldo insuficiente. Quando aprovada, debita a origem, credita o destino e registra lançamentos simétricos de \cod{ENVIO} e \cod{RECEBIMENTO} com o mesmo instante e identificador.
+  \item \textbf{Histórico Encadeado:} Cada escrita válida incrementa \cod{versao} e atualiza um resumo criptográfico simples encadeado (\cod{resumo = 31 * (31 * resumo + idOperacao.hashCode()) + Long.hashCode(instante)}), mantendo as últimas \cod{LIMITE\_LOG = 1000} operações em memória para sincronização incremental.
+\end{itemize}
+
+\subsection{Sincronização Incremental, Reinício Total e Partições}
+
+O protocolo de recuperação (\cod{sincronizaEstadoDaReplica}) trata três cenários distintos de mudança de topologia:
+
+\begin{enumerate}
+  \item \textbf{Ingresso ou Reingresso Incremental (\cod{pedeAtualizacao}):} Quando uma réplica entra em um grupo já ativo, ela difunde pelo canal multicast ordenado (\cod{SEQUENCER}, sem \cod{OOB}) a chamada \cod{sincroniza(nome, v, resumo)}, informando sua versão local $v$ e o hash encadeado \cod{resumo}. Como o pedido ocupa uma posição exata na ordem total, ele estabelece uma fronteira precisa:
+  \begin{itemize}
+    \item Escritas entregues pelo grupo \emph{depois} do pedido de sincronização são acumuladas na fila \cod{pendentes} enquanto a réplica aguarda resposta.
+    \item O coordenador verifica em \cod{operacoesDepoisDe(v, resumo)} se $v$ está dentro da janela do \cod{log} (últimas 1.000 operações) e se o \cod{resumo} coincide com o histórico local. Em caso positivo, envia apenas a sublista de operações faltantes ($v+1 \dots V$); caso contrário, serializa o estado completo.
+    \item Ao receber o delta ou o estado completo, a réplica aplica as operações acumuladas em \cod{pendentes}, salva em disco e marca \cod{pronto = true}.
+  \end{itemize}
+  \item \textbf{Reinício Completo com Quórum (\cod{elegeEstadoMaisAtual}):} Quando o grupo parte do zero (\cod{!pronto \&\& !jaEstevePronta}), o coordenador aguarda \cod{view.size() >= QUORUM}, consulta \cod{versaoLocal()} de todos os membros (\cod{GET\_ALL} com \cod{OOB}), copia o estado da réplica de maior versão via \cod{canal.getState(maisAtual, ...)} e libera o grupo.
+  \item \textbf{Reconciliação de Partição de Rede (\cod{MergeView}):} Quando o protocolo \cod{MERGE3} funde subgrupos após uma partição de rede (ou quando o coordenador anterior desaparece), \cod{viewAccepted} detecta \cod{nova instanceof MergeView}, redefine \cod{pronto = false} e dispara novamente \cod{elegeEstadoMaisAtual()}, fazendo as réplicas convergirem para o estado da partição com maior versão.
+\end{enumerate}
+
+\subsection{Persistência Atômica e Auditoria Contínua}
+
+Após cada escrita que incrementa \cod{versao}, \cod{ServidorDados.salva()} serializa o objeto \cod{Estado} em \cod{dados/dados-<réplica>.bin.tmp} e o move atomicamente (\cod{StandardCopyOption.ATOMIC\_MOVE}) sobre \cod{dados/dados-<réplica>.bin}. Além disso, a cada escrita e a cada \cod{5~s}, cada réplica imprime no console sua versão, quantidade de contas, montante calculado e status de consistência (\cod{OK} ou \cod{DIVERGENTE}).
+
+\subsection{Avaliação da Camada de Dados}
+
+\begin{itemize}
+  \item \textbf{Pontos Fortes:} A ordenação total via \cod{SEQUENCER} combinada ao filtro \cod{Maioria} garante consistência forte sem algoritmos complexos de consenso em múltiplas rodadas; a sincronização incremental ordenada evita gargalos de transferência completa para quedas breves; e o tratamento de \cod{MergeView} reconcilia automaticamente divergências de versão após partições.
+  \item \textbf{Pontos Fracos:} A serialização completa do objeto \cod{Estado} (\cod{ObjectOutputStream}) a cada escrita pode tornar-se custosa caso o histórico de extratos cresça para dezenas de milhares de transações, cenário em que um \textit{write-ahead log} (WAL) incremental em disco seria mais escalável que a reescrita integral do arquivo binário.
+\end{itemize}
